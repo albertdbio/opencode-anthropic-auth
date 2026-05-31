@@ -21,22 +21,9 @@ export const AnthropicAuthPlugin: Plugin = async ({ client }) => {
           refresh?: string
           expires?: number
         }>,
-        provider: { models: Record<string, { cost: unknown }> },
       ) {
         const auth = await getAuth()
         if (auth.type === 'oauth') {
-          // zero out cost for max plan
-          for (const model of Object.values(provider.models)) {
-            model.cost = {
-              input: 0,
-              output: 0,
-              cache: {
-                read: 0,
-                write: 0,
-              },
-            }
-          }
-
           // Shared inflight refresh promise — prevents concurrent token refreshes
           // from racing against each other (and causing 401 cascades with token rotation)
           let refreshPromise: Promise<string> | null = null
@@ -223,6 +210,24 @@ export const AnthropicAuthPlugin: Plugin = async ({ client }) => {
           type: 'api',
         },
       ],
+    },
+    provider: {
+      id: 'anthropic',
+      // Subscription usage is covered by the plan, so zero per-model cost (hides the
+      // TUI cost tracker) via the provider.models hook — the path opencode's built-in
+      // codex plugin uses, and one that survives opencode passing a read-only clone.
+      async models(
+        provider: { models: Record<string, { cost: unknown }> },
+        ctx: { auth?: { type?: string } },
+      ) {
+        if (ctx?.auth?.type !== 'oauth') return provider.models
+        return Object.fromEntries(
+          Object.entries(provider.models).map(([id, model]) => [
+            id,
+            { ...model, cost: { input: 0, output: 0, cache: { read: 0, write: 0 } } },
+          ]),
+        )
+      },
     },
     // biome-ignore lint/suspicious/noExplicitAny: Plugin type doesn't include undocumented auth/hooks
   } as any

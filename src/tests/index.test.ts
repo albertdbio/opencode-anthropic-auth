@@ -103,6 +103,51 @@ describe('auth.methods', () => {
   })
 })
 
+describe('provider.models', () => {
+  const sampleModels = () => ({
+    'claude-3': {
+      cost: { input: 3, output: 15, cache: { read: 0.3, write: 3.75 } },
+    },
+  })
+
+  test('zeros out model costs for oauth auth', async () => {
+    const plugin = await getPlugin()
+    const result = await plugin.provider.models(
+      { models: sampleModels() },
+      { auth: { type: 'oauth' } },
+    )
+    expect(result['claude-3'].cost).toEqual({
+      input: 0,
+      output: 0,
+      cache: { read: 0, write: 0 },
+    })
+  })
+
+  test('leaves model costs untouched for non-oauth auth', async () => {
+    const plugin = await getPlugin()
+    const result = await plugin.provider.models(
+      { models: sampleModels() },
+      { auth: { type: 'api' } },
+    )
+    expect(result['claude-3'].cost).toEqual({
+      input: 3,
+      output: 15,
+      cache: { read: 0.3, write: 3.75 },
+    })
+  })
+
+  test('does not mutate the input provider models', async () => {
+    const plugin = await getPlugin()
+    const models = sampleModels()
+    await plugin.provider.models({ models }, { auth: { type: 'oauth' } })
+    expect(models['claude-3'].cost).toEqual({
+      input: 3,
+      output: 15,
+      cache: { read: 0.3, write: 3.75 },
+    })
+  })
+})
+
 describe('auth.loader', () => {
   const originalFetch = globalThis.fetch
   const originalSetTimeout = globalThis.setTimeout
@@ -124,30 +169,6 @@ describe('auth.loader', () => {
       { models: {} },
     )
     expect(result).toEqual({})
-  })
-
-  test('zeros out model costs for oauth auth', async () => {
-    const plugin = await getPlugin()
-    const models = {
-      'claude-3': {
-        cost: { input: 3, output: 15, cache: { read: 0.3, write: 3.75 } },
-      },
-    }
-    await plugin.auth.loader(
-      () =>
-        Promise.resolve({
-          type: 'oauth',
-          access: 'token',
-          refresh: 'refresh',
-          expires: Date.now() + 100000,
-        }),
-      { models },
-    )
-    expect(models['claude-3'].cost).toEqual({
-      input: 0,
-      output: 0,
-      cache: { read: 0, write: 0 },
-    })
   })
 
   test('returns fetch wrapper for oauth auth', async () => {
